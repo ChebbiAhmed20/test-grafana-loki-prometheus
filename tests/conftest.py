@@ -1,13 +1,13 @@
 """Shared pytest fixtures for Smart Factory unit and API tests."""
 
-from collections.abc import Generator
 import os
+from collections.abc import Generator
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_factory.db")
 os.environ.setdefault("SIMULATION_ENABLED", "false")
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine
