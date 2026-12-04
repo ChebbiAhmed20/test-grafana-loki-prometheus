@@ -24,7 +24,10 @@ def test_simulation_tick_persists_jobs(db_session) -> None:
     reason="INTEGRATION_DB_URL not set; skipping live PostgreSQL integration check",
 )
 def test_live_postgres_connectivity() -> None:
-    pg_engine = create_engine(os.environ["INTEGRATION_DB_URL"])
+    db_url = os.environ["INTEGRATION_DB_URL"]
+    if db_url.startswith("postgresql://"):
+        db_url = db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    pg_engine = create_engine(db_url)
     with pg_engine.connect() as conn:
         result = conn.execute(text("SELECT 1")).scalar()
         assert result == 1
