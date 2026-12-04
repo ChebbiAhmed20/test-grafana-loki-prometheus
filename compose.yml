@@ -1,0 +1,124 @@
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: factory-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-factory_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-factory_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-factory_db}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-factory_user} -d ${POSTGRES_DB:-factory_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - factory-network
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: factory-api
+    restart: unless-stopped
+    environment:
+      FASTAPI_ENV: ${FASTAPI_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-factory_user}:${POSTGRES_PASSWORD:-factory_pass}@database:5432/${POSTGRES_DB:-factory_db}
+      INITIAL_MACHINE_COUNT: ${INITIAL_MACHINE_COUNT:-50}
+      SIMULATION_ENABLED: ${SIMULATION_ENABLED:-true}
+      SIMULATION_MODE: ${SIMULATION_MODE:-normal}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    labels:
+      logging: "promtail"
+    networks:
+      - factory-network
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: factory-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - api
+    networks:
+      - factory-network
+
+  loki:
+    image: grafana/loki:3.1.1
+    container_name: factory-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    networks:
+      - factory-network
+
+  log-collector:
+    image: grafana/promtail:3.1.1
+    container_name: factory-promtail
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+    depends_on:
+      - loki
+    networks:
+      - factory-network
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: factory-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - factory-network
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+
+networks:
+  factory-network:
+    driver: bridge

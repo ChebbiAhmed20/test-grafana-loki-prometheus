@@ -1,0 +1,48 @@
+groups:
+  - name: smart_factory_alerts
+    rules:
+      - alert: HighHttpErrorRate
+        expr: |
+          (
+            sum(rate(http_errors_total[1m]))
+            /
+            clamp_min(sum(rate(http_requests_total[1m])), 0.001)
+          ) * 100 > 5
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP error rate (> 5%)"
+          description: "HTTP error rate is {{ printf \"%.2f\" $value }}% over the last minute."
+
+      - alert: HighApiLatency
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_sum[1m]))
+            /
+            clamp_min(sum(rate(http_request_duration_seconds_count[1m])), 0.001)
+          ) > 0.5
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API latency (> 500ms)"
+          description: "Average API response time is {{ printf \"%.3f\" $value }}s."
+
+      - alert: HighOfflineMachines
+        expr: offline_machines > 10
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 10 factory machines offline/failed"
+          description: "{{ $value }} factory machines are currently offline or failed."
+
+      - alert: DatabaseErrorSpike
+        expr: increase(database_errors_total[1m]) > 5
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database errors > 5/minute"
+          description: "Detected {{ $value }} database errors in the last minute."
